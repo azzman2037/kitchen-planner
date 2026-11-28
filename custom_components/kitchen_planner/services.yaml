@@ -53,3 +53,23 @@ clear_on_hand:
       example: cream_thickened
       selector:
         text:
+set_stock:
+  fields:
+    canonical:
+      required: true
+      example: milk_full_cream
+      selector:
+        text:
+    level:
+      required: true
+      example: low
+      selector:
+        select:
+          options: ["plenty", "some", "low", "out"]
+clear_stock:
+  fields:
+    canonical:
+      required: true
+      example: milk_full_cream
+      selector:
+        text:

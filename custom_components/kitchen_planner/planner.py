@@ -16,6 +16,7 @@ from typing import Any
 from .engine.build_list import compute_list
 from .engine.pantrylib import pretty_qty
 from .engine.staples import forecast
+from .stock import apply_corrections, stock_view
 
 DATA_FILES = {
     "recipes": ("recipes.json", []),
@@ -314,13 +315,19 @@ def _placed_leftovers(leftovers: list[dict], rows: list[dict],
 
 
 def compute(data: dict[str, Any], plan: WeekPlan, *, serves: int = 4,
-            horizon: int = 10) -> dict[str, Any]:
+            horizon: int = 10, today: date | None = None) -> dict[str, Any]:
     """Run the engine for one week and shape the result for Home Assistant."""
     recipes = {r["id"]: r for r in data["recipes"]}
     as_of = plan.week_start - timedelta(days=1)  # the Sunday pickup
     pantry = active_pantry(data["pantry"], plan.week_start)
     placed = placed_order(data["orders"], plan.week_start)
-    staples = forecast(data["orders"], pantry, as_of, horizon)
+    # Stock corrections made on the tablet ("Out", "Plenty") re-date items
+    # before the list is built, so they change what gets ordered.
+    staples = apply_corrections(forecast(data["orders"], pantry, as_of, horizon),
+                                pantry, as_of, horizon)
+    today = today or as_of
+    stock = stock_view(data["orders"], data["pantry"], today,
+                       upcoming_week_start(today) - timedelta(days=1), horizon)
     res = compute_list(plan.as_engine_plan(), recipes, data["orders"],
                        pantry, data["catalogue"], staples,
                        serves=serves)
@@ -365,6 +372,7 @@ def compute(data: dict[str, Any], plan: WeekPlan, *, serves: int = 4,
         "aisles": _by_aisle(rows),
         "pantry": pantry_view(pantry, data["catalogue"]),
         "spend": spend_history(data["orders"]),
+        "stock": stock,
     }
 
 

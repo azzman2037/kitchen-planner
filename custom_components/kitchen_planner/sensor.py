@@ -99,6 +99,12 @@ SENSORS: tuple[KPSensorDescription, ...] = (
         },
     ),
     KPSensorDescription(
+        key="stock", icon="mdi:fridge-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda d: d["stock"]["running_low"],
+        attrs=lambda d: dict(d["stock"]),
+    ),
+    KPSensorDescription(
         key="leftovers", icon="mdi:fridge-alert-outline",
         state_class=SensorStateClass.MEASUREMENT,
         value=lambda d: len(d["leftovers"]),
@@ -110,7 +116,8 @@ SENSORS: tuple[KPSensorDescription, ...] = (
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     coordinator: KitchenPlannerCoordinator = entry.runtime_data
-    async_add_entities(KPSensor(coordinator, desc) for desc in SENSORS)
+    async_add_entities((KPStockSensor if desc.key == "stock" else KPSensor)(coordinator, desc)
+                       for desc in SENSORS)
 
 
 class KPSensor(KitchenPlannerEntity, SensorEntity):
@@ -128,3 +135,9 @@ class KPSensor(KitchenPlannerEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return self.entity_description.attrs(self.coordinator.data)
+
+
+class KPStockSensor(KPSensor):
+    """Running-low count; the per-item list is too big for the recorder."""
+
+    _unrecorded_attributes = frozenset({"items", "categories"})

@@ -315,3 +315,31 @@ async def test_have_switch_lasts_to_the_later_week(
                                    blocking=True)
     pantry = _json.loads((tmp_path / "kp" / "pantry-state.json").read_text())
     assert pantry["cream_thickened"]["on_hand"]["until"] == "2026-10-25"
+
+
+async def test_stock_sensor_and_correction(
+        hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path) -> None:
+    import json as _json
+
+    await _setup(hass, freezer, tmp_path)
+    stock = hass.states.get("sensor.kitchen_planner_stock")
+    # Milk is bought weekly, last on 11 Oct: one day left on Saturday 17 Oct.
+    assert stock.state == "1"
+    milk = stock.attributes["items"][0]
+    assert (milk["canonical"], milk["days_left"], milk["level"]) == ("milk", 1, "low")
+    assert milk["running_low"] is True
+    assert stock.attributes["next_shop"] == "2026-10-18"
+
+    await hass.services.async_call(DOMAIN, "set_stock",
+                                   {"canonical": "milk", "level": "plenty"}, blocking=True)
+    await hass.async_block_till_done()
+    pantry = _json.loads((tmp_path / "kp" / "pantry-state.json").read_text())
+    assert pantry["milk"]["stock"] == {"level": "plenty", "set": "2026-10-17"}
+    stock = hass.states.get("sensor.kitchen_planner_stock")
+    assert stock.state == "0"
+    milk = stock.attributes["items"][0]
+    assert (milk["days_left"], milk["level"], milk["corrected"]) == (7, "plenty", "plenty")
+
+    await hass.services.async_call(DOMAIN, "clear_stock", {"canonical": "milk"}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.kitchen_planner_stock").state == "1"

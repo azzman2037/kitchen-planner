@@ -37,6 +37,7 @@ from .planner import (
     upcoming_week_start,
     week_start_for,
 )
+from .stock import clear_stock, set_stock
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,8 +106,10 @@ class KitchenPlannerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         mealplans = (resp or {}).get("mealplan") or []
         recipes = {r["id"]: r for r in data["recipes"]}
         plan = build_week(mealplans, data["mealie_map"], recipes, week_start)
+        today = dt_util.now().date()
         result = await self.hass.async_add_executor_job(
-            lambda: compute(data, plan, serves=self.serves, horizon=self.horizon))
+            lambda: compute(data, plan, serves=self.serves, horizon=self.horizon,
+                            today=today))
         return {**result, "week": self.week}
 
     # --- pantry writes ---------------------------------------------------
@@ -144,4 +147,19 @@ class KitchenPlannerCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_clear_on_hand(self, canonical: str) -> None:
         await self.hass.async_add_executor_job(
             self._write_pantry, lambda p: clear_on_hand(p, canonical))
+        await self.async_refresh()
+
+    async def async_set_stock(self, canonical: str, level: str) -> None:
+        """Correct an item's estimated stock (plenty, some, low, out)."""
+        today = dt_util.now().date()
+        try:
+            await self.hass.async_add_executor_job(
+                self._write_pantry, lambda p: set_stock(p, canonical, level, today))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        await self.async_refresh()
+
+    async def async_clear_stock(self, canonical: str) -> None:
+        await self.hass.async_add_executor_job(
+            self._write_pantry, lambda p: clear_stock(p, canonical))
         await self.async_refresh()

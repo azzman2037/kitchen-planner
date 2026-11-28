@@ -17,12 +17,15 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     SERVICE_CLEAR_ON_HAND,
+    SERVICE_CLEAR_STOCK,
     SERVICE_IMPORT_FILE,
     SERVICE_REFRESH,
     SERVICE_SET_ON_HAND,
+    SERVICE_SET_STOCK,
 )
 from .coordinator import KitchenPlannerCoordinator
 from .planner import import_file
+from .stock import LEVELS
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH, Platform.TODO]
 
@@ -84,6 +87,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: KitchenPlannerConfigEntr
             vol.Optional("until"): cv.date,
         }))
         hass.services.async_register(DOMAIN, SERVICE_CLEAR_ON_HAND, _clear_on_hand,
+                                     schema=vol.Schema({vol.Required("canonical"): cv.string}))
+
+    async def _set_stock(call: ServiceCall) -> None:
+        await _coord().async_set_stock(call.data["canonical"], call.data["level"])
+
+    async def _clear_stock(call: ServiceCall) -> None:
+        await _coord().async_clear_stock(call.data["canonical"])
+
+    if not hass.services.has_service(DOMAIN, SERVICE_SET_STOCK):
+        hass.services.async_register(DOMAIN, SERVICE_SET_STOCK, _set_stock, schema=vol.Schema({
+            vol.Required("canonical"): cv.string,
+            vol.Required("level"): vol.In(list(LEVELS)),
+        }))
+        hass.services.async_register(DOMAIN, SERVICE_CLEAR_STOCK, _clear_stock,
                                      schema=vol.Schema({vol.Required("canonical"): cv.string}))
 
     if not hass.services.has_service(DOMAIN, SERVICE_REFRESH):

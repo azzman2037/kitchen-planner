@@ -1,5 +1,5 @@
 /* Kitchen Planner card: iOS-style views for the Kitchen dashboard.
- * Config: { type: custom:kitchen-planner-card, view: week | shop | pantry | spend | recipes,
+ * Config: { type: custom:kitchen-planner-card, view: week | shop | house | pantry | spend | recipes,
  *           mealie_url (recipes view, default http://192.168.1.46:9000), mealie_group (default home) }
  * Reads the kitchen_planner sensors/todo; writes only through HA services. */
 const KP = {
@@ -8,6 +8,7 @@ const KP = {
   staples: "sensor.kitchen_planner_staples_due",
   leftovers: "sensor.kitchen_planner_leftovers",
   house: "sensor.kitchen_planner_in_the_house",
+  stock: "sensor.kitchen_planner_stock",
   spend: "sensor.kitchen_planner_weekly_spend",
   todo: "todo.kitchen_planner_coles_order",
   ready: "input_boolean.kitchen_order_ready",
@@ -30,6 +31,17 @@ const PANTRY = [
   ["tomato_cherry", "Cherry tomatoes", "mdi:fruit-cherries", "#FF3B30"], ["lemon", "Lemons", "mdi:fruit-citrus", "#FFD60A"],
   ["mushroom", "Mushrooms", "mdi:mushroom", "#A2845E"], ["zucchini", "Zucchini", "mdi:carrot", "#30B0C7"],
 ];
+/* In the house: icon and colour per stock group, and the levels people can pick. */
+const CAT_ICON = {
+  fv: ["mdi:carrot", "#34C759"], meat: ["mdi:food-steak", "#FF3B30"], dairy: ["mdi:cheese", "#FFB800"],
+  bakery: ["mdi:baguette", "#A2845E"], pantry: ["mdi:archive", "#5856D6"], snacks: ["mdi:cookie", "#FF9500"],
+  frozen: ["mdi:snowflake", "#32ADE6"], drinks: ["mdi:cup", "#007AFF"], house: ["mdi:spray-bottle", "#8E8E93"],
+  other: ["mdi:basket", "#8E8E93"],
+};
+const LEVELS = [["plenty", "Plenty"], ["some", "Some left"], ["low", "Running low"], ["out", "Out"]];
+const LEVEL_COLOR = { plenty: "var(--green)", some: "#8FB8A0", low: "var(--orange)", out: "var(--red)" };
+const daysText = (n) => (n <= 0 ? "Out now" : n === 1 ? "About 1 day left" : n > 60 ? "Months left" : `About ${n} days left`);
+
 const SWITCH = { herb_parsley: "parsley", herb_coriander: "coriander", herb_basil: "basil",
   cream_thickened: "thickened_cream", yoghurt_greek: "greek_yoghurt", cheese_feta: "feta",
   tomato_cherry: "cherry_tomatoes", lemon: "lemons", mushroom: "mushrooms", zucchini: "zucchini" };
@@ -60,7 +72,7 @@ const parseLine = (it) => {
     return { title: m ? cap(m[1]) : sum, value: m && m[3] ? m[3] : "",
       sub: [m ? m[2].replace(/ x /g, " × ") : "", note || forPart.replace(/^For: /, "for ")].filter(Boolean).join(" · ") };
   }
-  return { title: sum, sub: desc, value: "" };
+  return { title: sum, sub: desc.replace(/\s*·?\s*stock:[\w-]+/, ""), value: "" };
 };
 const cap = (s) => String(s || "").replace(/^\w/, (c) => c.toUpperCase());
 const addDays = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d + n); };
@@ -145,6 +157,36 @@ h1 { font-size:34px; line-height:41px; font-weight:700; letter-spacing:.01em; ma
 .rbar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; background:var(--bg); }
 .rbar .ttl { font-size:17px; font-weight:600; }
 .rframe { display:block; width:100%; border:0; height:calc(100vh - var(--header-height, 56px) - 52px); background:var(--card); }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; }
+.chip { border:0; background:var(--card); color:var(--label); font-family:inherit; font-size:15px; font-weight:600; line-height:20px;
+  padding:10px 16px; border-radius:999px; cursor:pointer; min-height:44px; }
+.chip.on { background:var(--label); color:var(--card); }
+.chip .c { color:var(--label2); font-weight:500; margin-left:4px; }
+.chip.on .c { color:var(--card); opacity:.7; }
+.house { display:grid; grid-template-columns:minmax(0,360px) minmax(0,1fr); gap:0 24px; align-items:start; }
+.lowrow { padding:12px 16px; display:flex; flex-direction:column; gap:10px; position:relative; }
+.lowrow + .lowrow::before { content:""; position:absolute; top:0; right:0; left:16px; border-top:.5px solid var(--sep); }
+.lowrow .hd { display:flex; gap:12px; align-items:center; }
+.lowrow .acts { display:flex; gap:8px; }
+.lowrow .acts button { flex:1; min-height:44px; border-radius:10px; border:0; font-family:inherit; font-size:15px; font-weight:600; cursor:pointer; }
+.btn-add { background:var(--blue); color:#fff; } .btn-got { background:var(--fill); color:var(--label); }
+.tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.tile { background:var(--card); border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:8px; cursor:pointer;
+  border:0; text-align:left; font-family:inherit; color:var(--label); min-width:0; }
+.tile .hd { display:flex; gap:10px; align-items:center; min-width:0; }
+.tile .nm { font-size:15px; font-weight:600; line-height:19px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.tile .sz { font-size:13px; color:var(--label2); }
+.bar { height:8px; border-radius:4px; background:var(--fill); overflow:hidden; }
+.bar > div { height:8px; border-radius:4px; }
+.tile .lv { display:flex; justify-content:space-between; gap:6px; font-size:13px; }
+.tile .lv b { font-weight:600; }
+.tile .us { font-size:12px; color:var(--label2); line-height:16px; }
+.tile .tag { font-size:12px; font-weight:600; color:var(--blue); }
+.pick { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.pick button { min-height:44px; border-radius:10px; border:0; background:var(--fill); color:var(--label); font-family:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+.pick button.on { background:var(--blue); color:#fff; }
+.pick .reset { grid-column:1 / -1; background:none; color:var(--blue); min-height:36px; }
+@media (max-width: 980px) { .house { grid-template-columns:1fr; } .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width: 760px) { .cols { grid-template-columns:1fr; } .widgets { grid-template-columns:repeat(2,minmax(0,1fr)); } h1 { font-size:30px; } }
 `;
 
@@ -180,7 +222,7 @@ class KitchenPlannerCard extends HTMLElement {
     if (this._view === "recipes") { this._renderRecipes(); return; }
     const tstate = hass.states[KP.todo];
     const stamp = tstate ? tstate.last_updated + tstate.state : null;
-    if (this._view === "shop" && stamp !== this._todoStamp) { this._todoStamp = stamp; this._loadTodo(); }
+    if ((this._view === "shop" || this._view === "house") && stamp !== this._todoStamp) { this._todoStamp = stamp; this._loadTodo(); }
     const key = this._renderKey();
     if (key !== this._lastKey) { this._lastKey = key; this._render(); }
   }
@@ -188,7 +230,8 @@ class KitchenPlannerCard extends HTMLElement {
   _renderKey() {
     const ids = Object.values(KP).concat(Object.values(SWITCH).map((s) => "switch.kitchen_planner_have_" + s));
     return ids.map((id) => { const s = this._hass.states[id]; return s ? s.last_updated : "-"; }).join("|")
-      + JSON.stringify(this._todo || null) + (this._hass.themes && this._hass.themes.darkMode);
+      + JSON.stringify(this._todo || null) + (this._hass.themes && this._hass.themes.darkMode)
+      + "|" + (this._cat || "") + "|" + (this._open || "");
   }
   _s(id) { return this._hass.states[id]; }
   _a(id, attr, dflt) { const s = this._s(id); return s && s.attributes[attr] !== undefined ? s.attributes[attr] : dflt; }
@@ -349,6 +392,73 @@ class KitchenPlannerCard extends HTMLElement {
         </div></div>`;
   }
 
+  _house() {
+    const st = this._s(KP.stock);
+    if (!st) return this._top("Kitchen", "In the house", "") + `<div class="group"><div class="banner"><ha-icon icon="mdi:information-outline"></ha-icon>
+      <div class="t">The stock estimate needs Kitchen Planner 0.5 or later.</div></div></div>`;
+    const items = st.attributes.items || [];
+    const cats = st.attributes.categories || [];
+    const todo = this._todo || [];
+    const listed = new Set();
+    for (const t of todo) {
+      if (t.uid.startsWith("kp:staple:")) listed.add(t.uid.slice(10));
+      const m = String(t.description || "").match(/stock:([\w-]+)/);
+      if (m) listed.add(m[1]);
+    }
+    const low = items.filter((i) => i.running_low);
+    const lowOpen = low.filter((i) => !listed.has(i.canonical));
+    const lowListed = low.filter((i) => listed.has(i.canonical));
+    const cat = this._cat || "all";
+    const shown = items.filter((i) => cat === "all" || i.category === cat);
+    const icon = (c) => CAT_ICON[c] || CAT_ICON.other;
+    const ri = (c) => { const [ic, col] = icon(c); return `<div class="ri" style="background:${col}"><ha-icon icon="${ic}"></ha-icon></div>`; };
+    const lowRows = lowOpen.length ? lowOpen.map((i) => `<div class="lowrow"><div class="hd">${ri(i.category)}
+        <div class="rt" style="padding:0"><div class="t">${esc(i.name)}</div><div class="s" style="color:${LEVEL_COLOR[i.level]}">${esc(i.level_label)} · ${esc(i.usage.toLowerCase().replace(/^about/, "we use about"))}</div></div></div>
+        <div class="acts"><button class="btn-add" data-addstock="${esc(i.canonical)}" data-label="${esc(i.product)}" data-qty="${esc(i.typical_qty)}">Add to shop</button>
+        <button class="btn-got" data-level="some" data-canon="${esc(i.canonical)}">Still got some</button></div></div>`).join("")
+      : `<div class="row"><div class="rt"><div class="t">All sorted</div><div class="s">Nothing else runs out before the next pickup.</div></div></div>`;
+    const names = lowListed.map((i) => i.name);
+    const listedRows = `<div class="row icon tap" data-nav="/kitchen-planner/shopping"><div class="check got"><ha-icon icon="mdi:check"></ha-icon></div>
+        <div class="rt"><div class="t">${lowListed.length} ${lowListed.length === 1 ? "thing" : "things"} already added</div>
+        <div class="s">${esc(names.slice(0, 6).join(", "))}${names.length > 6 ? ` and ${names.length - 6} more` : ""}</div></div>
+        <ha-icon class="chev" icon="mdi:chevron-right"></ha-icon></div>`;
+    const tile = (i) => {
+      const open = this._open === i.canonical;
+      const pct = Math.max(i.pct, i.level === "out" ? 4 : 0);
+      const pick = open ? `<div class="pick">${LEVELS.map(([k, l]) => `<button class="${i.corrected === k ? "on" : ""}" data-level="${k}" data-canon="${esc(i.canonical)}">${l}</button>`).join("")}
+          ${i.corrected ? `<button class="reset" data-clearstock="${esc(i.canonical)}">Go back to the estimate</button>` : ""}</div>` : "";
+      return `<div class="tile" data-open="${esc(i.canonical)}" role="button" tabindex="0" aria-expanded="${open}">
+        <div class="hd">${ri(i.category)}<div style="min-width:0"><div class="nm">${esc(i.name)}</div><div class="sz">${esc(i.size)}</div></div></div>
+        <div class="bar"><div style="width:${pct}%;background:${LEVEL_COLOR[i.level]}"></div></div>
+        <div class="lv"><b style="color:${LEVEL_COLOR[i.level]}">${esc(i.level_label)}</b><span class="muted" style="color:var(--label2)">${esc(daysText(i.days_left))}</span></div>
+        <div class="us">${esc(i.usage)}${i.corrected ? " · you set this" : ""}</div>
+        ${listed.has(i.canonical) ? `<div class="tag">On this week's list</div>` : ""}${pick}</div>`;
+    };
+    const chips = [["all", "Everything", items.length]].concat(cats.map((c) => [c.key, c.label, c.count]))
+      .map(([k, l, n]) => `<button class="chip ${cat === k ? "on" : ""}" data-cat="${k}">${esc(l)}<span class="c">${n}</span></button>`).join("");
+    const plenty = items.filter((i) => i.level === "plenty").length;
+    const next = st.attributes.next_shop ? fmtDate(st.attributes.next_shop, { weekday: "long", day: "numeric", month: "short" }) : "";
+    return this._top("Worked out from our orders · tap anything to correct it", "In the house", "")
+      + `<div class="widgets">
+          ${this._widget("mdi:alert-circle", "#FF3B30", lowOpen.length, "Running low, not on the list")}
+          ${this._widget("mdi:cart-check", "#007AFF", lowListed.length, "Low, already on the list", "/kitchen-planner/shopping")}
+          ${this._widget("mdi:check-circle", "#34C759", plenty, "Plenty of")}
+          ${this._widget("mdi:fridge-outline", "#8E8E93", items.length, "Things we buy regularly")}
+        </div>
+        <div class="house"><div class="col">
+          <div class="gh"><span>Running low</span><span>${lowOpen.length}</span></div>
+          <div class="group">${lowRows}</div>
+          <div class="gf">Runs out before ${esc(next || "the next pickup")} and isn't on the list yet.</div>
+          ${lowListed.length ? `<div class="gh"><span>Already on this week's list</span><span>${lowListed.length}</span></div>
+            <div class="group">${listedRows}</div><div class="gf">The planner has put these on the order already. Remove any you don't need on the Shopping page.</div>` : ""}
+        </div><div class="col">
+          <div class="gh"><span>Everything we buy regularly</span><span>${shown.length}</span></div>
+          <div class="chips">${chips}</div>
+          <div class="tiles">${shown.map(tile).join("")}</div>
+          <div class="gf" style="margin-top:12px">Each estimate counts down from the last time it was bought, using how long it usually lasts. Tap one if it's wrong: the correction counts until it's bought again, and changes what goes on the order.</div>
+        </div></div>`;
+  }
+
   _pantry() {
     const have = this._a(KP.house, "have", []);
     const notBuying = this._a(KP.house, "not_buying", []);
@@ -431,7 +541,7 @@ class KitchenPlannerCard extends HTMLElement {
     if (!this._hass || !this.shadowRoot) return;
     let body;
     if (!this._s(KP.dinners)) body = this._top("Kitchen", "Kitchen", "") + this._unavailable();
-    else body = { week: () => this._week(), shop: () => this._shop(), pantry: () => this._pantry(), spend: () => this._spend() }[this._view]?.() || "";
+    else body = { week: () => this._week(), shop: () => this._shop(), house: () => this._house(), pantry: () => this._pantry(), spend: () => this._spend() }[this._view]?.() || "";
     const focused = this.shadowRoot.activeElement && this.shadowRoot.activeElement.id === "newitem";
     const draft = focused ? this.shadowRoot.getElementById("newitem").value : null;
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="page"><div class="wrap">${body}</div></div>`;
@@ -458,6 +568,24 @@ class KitchenPlannerCard extends HTMLElement {
       root.querySelectorAll("[data-week]").forEach((b) => b.classList.toggle("on", b === el));
       this._call("select", "select_option", { option: el.dataset.week }, { entity_id: KP.week });
     }));
+    root.querySelectorAll("[data-cat]").forEach((el) => el.addEventListener("click", () => { this._cat = el.dataset.cat; this._open = null; this._render(); }));
+    root.querySelectorAll("[data-open]").forEach((el) => el.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      this._open = this._open === el.dataset.open ? null : el.dataset.open; this._render();
+    }));
+    root.querySelectorAll("[data-level]").forEach((el) => el.addEventListener("click", async (e) => {
+      e.stopPropagation(); el.disabled = true; this._open = null;
+      await this._call("kitchen_planner", "set_stock", { canonical: el.dataset.canon, level: el.dataset.level });
+    }));
+    root.querySelectorAll("[data-clearstock]").forEach((el) => el.addEventListener("click", async (e) => {
+      e.stopPropagation(); this._open = null;
+      await this._call("kitchen_planner", "clear_stock", { canonical: el.dataset.clearstock });
+    }));
+    root.querySelectorAll("[data-addstock]").forEach((el) => el.addEventListener("click", async () => {
+      el.disabled = true; el.textContent = "Added";
+      const qty = Number(el.dataset.qty) > 1 ? " x" + el.dataset.qty : "";
+      await this._call("todo", "add_item", { item: el.dataset.label + qty, description: "Added from In the house · stock:" + el.dataset.addstock }, { entity_id: KP.todo });
+    }));
     const refresh = root.querySelector("[data-refresh]");
     if (refresh) refresh.addEventListener("click", () => this._call("button", "press", {}, { entity_id: KP.refresh }));
     const inp = root.getElementById("newitem");
@@ -472,4 +600,4 @@ class KitchenPlannerCard extends HTMLElement {
 if (!customElements.get("kitchen-planner-card")) customElements.define("kitchen-planner-card", KitchenPlannerCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.find((c) => c.type === "kitchen-planner-card"))
-  window.customCards.push({ type: "kitchen-planner-card", name: "Kitchen Planner", description: "iOS-style kitchen views (week, shop, pantry, spend, recipes)" });
+  window.customCards.push({ type: "kitchen-planner-card", name: "Kitchen Planner", description: "iOS-style kitchen views (week, shop, house, pantry, spend, recipes)" });

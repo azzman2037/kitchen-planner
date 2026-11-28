@@ -60,6 +60,9 @@
       },
       "weekly_spend": {
         "name": "Weekly spend"
+      },
+      "stock": {
+        "name": "Stock"
       }
     },
     "button": {
@@ -136,6 +139,30 @@
         "canonical": {
           "name": "Item",
           "description": "Canonical ingredient id."
+        }
+      }
+    },
+    "set_stock": {
+      "name": "Set stock level",
+      "description": "Correct the estimate of how much of an item is in the house. Counts from today and stops counting once the item is bought again.",
+      "fields": {
+        "canonical": {
+          "name": "Item",
+          "description": "Canonical id, e.g. milk_full_cream."
+        },
+        "level": {
+          "name": "Level",
+          "description": "plenty, some, low or out."
+        }
+      }
+    },
+    "clear_stock": {
+      "name": "Clear stock correction",
+      "description": "Go back to the estimate from the order history.",
+      "fields": {
+        "canonical": {
+          "name": "Item",
+          "description": "Canonical id."
         }
       }
     }

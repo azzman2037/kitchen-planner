@@ -29,6 +29,8 @@ SERVICE_REFRESH = "refresh"
 SERVICE_IMPORT_FILE = "import_file"
 SERVICE_SET_ON_HAND = "set_on_hand"
 SERVICE_CLEAR_ON_HAND = "clear_on_hand"
+SERVICE_SET_STOCK = "set_stock"
+SERVICE_CLEAR_STOCK = "clear_stock"
 
 # One-tap "in the house" switches: the perishables most shared across the
 # recipe library (from recipes.json usage counts, 17 Oct 2026).
